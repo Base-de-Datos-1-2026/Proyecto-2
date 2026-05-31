@@ -1,6 +1,6 @@
 # KStore Galaxy
 
-Sistema web para una tienda de K-pop: inventario, ventas, clientes, equipo, proveedores y reportes SQL reales. El proyecto usa PostgreSQL, backend con Elysia, frontend con Ripple y despliegue con Docker Compose.
+Sistema web para una tienda de K-pop: inventario, ventas, clientes, equipo, proveedores, reportes, roles de base de datos, stored procedures y operaciones con ORM. El proyecto usa PostgreSQL, backend con Elysia + Drizzle ORM, frontend con Ripple y despliegue con Docker Compose.
 
 ## Inicio rapido
 
@@ -18,7 +18,10 @@ Abrir:
 Credenciales para prueba:
 
 - Admin: `emily@kstoregalaxy.gt` / `admin123`
-- Empleado: `luis.angel@kstoregalaxy.gt` / `empleado123`
+- Cajero: `luis.angel@kstoregalaxy.gt` / `empleado123`
+- Supervisor: `valeria.choi@kstoregalaxy.gt` / `supervisor123`
+- Gerente: `mateo.lee@kstoregalaxy.gt` / `gerente123`
+- Cliente: `camila.jung@kstoregalaxy.gt` / `cliente123`
 
 Si ya habias levantado una version anterior, recrea los datos:
 
@@ -32,11 +35,13 @@ docker compose up --build
 - Iniciar y cerrar sesion.
 - Crear, editar y eliminar productos solo con cuenta administradora.
 - Crear, editar y eliminar categorias solo con cuenta administradora.
-- Crear clientes desde cualquier cuenta de empleado.
+- Crear clientes desde cuentas de personal de tienda.
 - El NIT de cliente es opcional.
 - Crear empleados y proveedores solo con rol alto: Administrador, Supervisor o Gerente.
-- Registrar ventas con descuento de inventario dentro de una transaccion explicita.
-- Ver reportes SQL desde la UI y exportar el resumen a CSV.
+- Registrar ventas con descuento de inventario dentro de un stored procedure con `COMMIT` / `ROLLBACK`.
+- Reponer stock desde cuentas de rol alto usando stored procedure.
+- Ver reportes SQL desde la UI solo con Administrador, Supervisor o Gerente y exportar el resumen a CSV.
+- Usar Drizzle ORM en autenticacion, lecturas operativas, CRUD de catalogo y reportes visibles.
 - Ver errores y validaciones directamente en pantalla.
 
 ## Reportes incluidos
@@ -85,6 +90,7 @@ Base URL: `http://localhost:3000`
 | `POST` | `/api/products` | Crear producto | Admin |
 | `PUT` | `/api/products/:id` | Actualizar producto | Admin |
 | `DELETE` | `/api/products/:id` | Eliminar producto | Admin |
+| `POST` | `/api/products/:id/restock` | Reponer 5 o mas unidades via stored procedure | Admin/Supervisor/Gerente |
 
 ### Proveedores
 
@@ -97,40 +103,40 @@ Base URL: `http://localhost:3000`
 
 | Metodo | Ruta | Descripcion | Permisos |
 |--------|------|-------------|----------|
-| `GET` | `/api/customers` | Listar clientes | Autenticado |
-| `POST` | `/api/customers` | Crear cliente | Autenticado |
+| `GET` | `/api/customers` | Listar clientes | Personal de tienda |
+| `POST` | `/api/customers` | Crear cliente via stored procedure | Personal de tienda |
 
 ### Empleados
 
 | Metodo | Ruta | Descripcion | Permisos |
 |--------|------|-------------|----------|
-| `GET` | `/api/employees` | Listar empleados | Autenticado |
-| `POST` | `/api/employees` | Crear empleado | Admin/Supervisor/Gerente |
+| `GET` | `/api/employees` | Listar empleados | Admin/Supervisor/Gerente |
+| `POST` | `/api/employees` | Crear empleado via stored procedure | Admin/Supervisor/Gerente |
 
 ### Ventas
 
 | Metodo | Ruta | Descripcion | Permisos |
 |--------|------|-------------|----------|
-| `POST` | `/api/sales` | Registrar venta (con transaccion) | Autenticado |
+| `POST` | `/api/sales` | Registrar venta (stored procedure con transaccion) | Personal de tienda |
 
 ### Reportes
 
 | Metodo | Ruta | Descripcion | Permisos |
 |--------|------|-------------|----------|
-| `GET` | `/api/reports/join/sales-detail` | Ventas por producto (JOIN) | Autenticado |
-| `GET` | `/api/reports/join/inventory` | Inventario por proveedor (JOIN) | Autenticado |
-| `GET` | `/api/reports/join/customer-purchases` | Historial de clientes (JOIN) | Autenticado |
-| `GET` | `/api/reports/subquery/low-stock` | Alertas de stock bajo (SUBQUERY) | Autenticado |
-| `GET` | `/api/reports/subquery/frequent-customers` | Clientes frecuentes (SUBQUERY) | Autenticado |
-| `GET` | `/api/reports/aggregate/category-sales` | Ventas por categoria (GROUP BY + HAVING) | Autenticado |
-| `GET` | `/api/reports/sales-summary` | Resumen de ventas (VIEW) | Autenticado |
-| `GET` | `/api/reports/sales-summary.csv` | Exportar resumen a CSV | Autenticado |
+| `GET` | `/api/reports/join/sales-detail` | Ventas por producto (JOIN) | Admin/Supervisor/Gerente |
+| `GET` | `/api/reports/join/inventory` | Inventario por proveedor (JOIN) | Admin/Supervisor/Gerente |
+| `GET` | `/api/reports/join/customer-purchases` | Historial de clientes (JOIN) | Admin/Supervisor/Gerente |
+| `GET` | `/api/reports/subquery/low-stock` | Alertas de stock bajo (SUBQUERY) | Admin/Supervisor/Gerente |
+| `GET` | `/api/reports/subquery/frequent-customers` | Clientes frecuentes (SUBQUERY) | Admin/Supervisor/Gerente |
+| `GET` | `/api/reports/aggregate/category-sales` | Ventas por categoria (GROUP BY + HAVING) | Admin/Supervisor/Gerente |
+| `GET` | `/api/reports/sales-summary` | Resumen de ventas (VIEW) | Personal de tienda |
+| `GET` | `/api/reports/sales-summary.csv` | Exportar resumen a CSV | Admin/Supervisor/Gerente |
 
 ## Base de datos
 
 Credenciales:
 
-- Usuario: `proy2`
+- Usuario: `proy3`
 - Password: `secret`
 - Base de datos: `kpop_store`
 
@@ -148,6 +154,7 @@ Credenciales:
 │   │   ├── index.ts
 │   │   ├── auth.ts
 │   │   ├── db.ts
+│   │   ├── orm.ts
 │   │   └── csv.ts
 │   ├── Dockerfile
 │   ├── package.json
@@ -178,6 +185,7 @@ Credenciales:
 │   └── db.sql
 ├── docs/
 │   ├── modelo_relacional_y_normalizacion.md
+│   ├── seguridad_roles_procedimientos_orm.md
 │   └── graphviz.png
 ├── package.json
 ├── docker-compose.yml
