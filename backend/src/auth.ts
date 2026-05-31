@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { query } from './db';
+import { and, eq } from 'drizzle-orm';
+import { credencialUsuario, orm, rol, usuario } from './orm';
 
 export type SessionUser = {
   id_usuario: number;
@@ -16,37 +17,32 @@ export function hashPassword(password: string): string {
 }
 
 export async function authenticate(correo: string, password: string): Promise<SessionUser | null> {
-  const result = await query<SessionUser & { id_rol: number }>(
-    `SELECT
-        u.id_usuario,
-        u.id_rol,
-        r.nombre_rol,
-        u.nombre,
-        u.correo
-     FROM usuario u
-     JOIN rol r ON r.id_rol = u.id_rol
-     WHERE u.correo = $1
-       AND u.activo = TRUE`,
-    [correo],
-  );
+  const [user] = await orm
+    .select({
+      id_usuario: usuario.idUsuario,
+      id_rol: usuario.idRol,
+      nombre_rol: rol.nombreRol,
+      nombre: usuario.nombre,
+      correo: usuario.correo,
+    })
+    .from(usuario)
+    .innerJoin(rol, eq(rol.idRol, usuario.idRol))
+    .where(and(
+      eq(usuario.correo, correo.trim().toLowerCase()),
+      eq(usuario.activo, true),
+    ))
+    .limit(1);
 
-  const user = result.rows[0];
   if (!user) {
     return null;
   }
 
-  // Clientes (rol 3) no pueden autenticarse
-  if (user.id_rol === 3) {
-    return null;
-  }
+  const [employeePassword] = await orm
+    .select({ password_hash: credencialUsuario.passwordHash })
+    .from(credencialUsuario)
+    .where(eq(credencialUsuario.idUsuario, user.id_usuario))
+    .limit(1);
 
-  // Verificar contraseña en tabla empleado_contraseña
-  const passwordResult = await query<{ password_hash: string }>(
-    `SELECT password_hash FROM empleado_contraseña WHERE id_empleado = $1`,
-    [user.id_usuario],
-  );
-
-  const employeePassword = passwordResult.rows[0];
   if (!employeePassword || employeePassword.password_hash !== hashPassword(password)) {
     return null;
   }
