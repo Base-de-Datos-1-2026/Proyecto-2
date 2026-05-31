@@ -21,7 +21,7 @@ Credenciales para prueba:
 - Cajero: `luis.angel@kstoregalaxy.gt` / `empleado123`
 - Supervisor: `valeria.choi@kstoregalaxy.gt` / `supervisor123`
 - Gerente: `mateo.lee@kstoregalaxy.gt` / `gerente123`
-- Inventario: `camila.jung@kstoregalaxy.gt` / `bodega123`
+- Inventario: `camila@kstoregalaxy.gt` / `bodega123`
 
 Si ya habias levantado una version anterior, recrea los datos:
 

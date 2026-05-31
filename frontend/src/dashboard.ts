@@ -222,7 +222,7 @@ export function createDashboard(root: HTMLElement): void {
             <p class="hint">Empleado Luis: luis.angel@kstoregalaxy.gt / empleado123</p>
             <p class="hint">Supervisor Valeria: valeria.choi@kstoregalaxy.gt / supervisor123</p>
             <p class="hint">Gerente Mateo: mateo.lee@kstoregalaxy.gt / gerente123</p>
-            <p class="hint">Inventario Camila: camila.jung@kstoregalaxy.gt / bodega123</p>
+            <p class="hint">Inventario Camila: camila@kstoregalaxy.gt / bodega123</p>
           </div>
         </form>
       </section>
