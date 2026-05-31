@@ -74,6 +74,13 @@ import { reports } from './reports';
 
 // apiBase is re-exported from ./api for consistency
 const appName = 'KStore Galaxy';
+const tabLabels: Record<Tab, string> = {
+  products: 'Productos',
+  categories: 'Categorias',
+  people: 'Clientes y equipo',
+  sales: 'Venta transaccional',
+  reports: 'Reportes',
+};
 
 // reports are provided by ./reports
 
@@ -103,8 +110,13 @@ export function createDashboard(root: HTMLElement): void {
       const session = await request<{ user: User | null }>('/auth/me');
       state.user = session.user ?? null;
       if (state.user) {
+        if (!canUseTab(state.tab, state.user)) {
+          state.tab = firstAvailableTab(state.user);
+        }
         await loadBaseData();
-        await loadReport('sales-summary');
+        if (canSell(state.user)) {
+          await loadReport('sales-summary');
+        }
       }
     } catch {
       state.user = null;
@@ -115,19 +127,35 @@ export function createDashboard(root: HTMLElement): void {
   }
 
   async function loadBaseData(): Promise<void> {
-    const [categories, products, providers, customers, employees] = await Promise.all([
+    const [categories, products] = await Promise.all([
       requestList<Category>('/categories'),
       requestList<Product>('/products'),
-      requestList<Provider>('/providers'),
-      requestList<Person>('/customers'),
-      requestList<Person>('/employees'),
     ]);
 
     state.categories = categories;
     state.products = products;
-    state.providers = providers;
-    state.customers = customers;
-    state.employees = employees;
+    state.providers = [];
+    state.customers = [];
+    state.employees = [];
+
+    if (state.user && !isClient(state.user)) {
+      state.providers = await requestList<Provider>('/providers');
+    }
+
+    if (canSell(state.user)) {
+      state.customers = await requestList<Person>('/customers');
+    }
+
+    if (canManageTeam(state.user)) {
+      state.employees = await requestList<Person>('/employees');
+    } else if (canSell(state.user) && state.user) {
+      state.employees = [{
+        id_usuario: state.user.id_usuario,
+        nombre: state.user.nombre,
+        correo: state.user.correo,
+        nombre_rol: state.user.nombre_rol,
+      }];
+    }
   }
 
   function render(): void {
@@ -174,6 +202,9 @@ export function createDashboard(root: HTMLElement): void {
           <div class="login-credentials">
             <p class="hint">Admin Emily: emily@kstoregalaxy.gt / admin123</p>
             <p class="hint">Empleado Luis: luis.angel@kstoregalaxy.gt / empleado123</p>
+            <p class="hint">Supervisor Valeria: valeria.choi@kstoregalaxy.gt / supervisor123</p>
+            <p class="hint">Gerente Mateo: mateo.lee@kstoregalaxy.gt / gerente123</p>
+            <p class="hint">Cliente Camila: camila.jung@kstoregalaxy.gt / cliente123</p>
           </div>
         </form>
       </section>
@@ -222,11 +253,7 @@ export function createDashboard(root: HTMLElement): void {
         </div>
       </header>
       <nav class="tabs">
-        ${tabButton('products', 'Productos')}
-        ${tabButton('categories', 'Categorias')}
-        ${tabButton('people', 'Clientes y equipo')}
-        ${tabButton('sales', 'Venta transaccional')}
-        ${tabButton('reports', 'Reportes SQL')}
+        ${availableTabs(state.user).map((tab) => tabButton(tab, tabLabels[tab])).join('')}
       </nav>
       ${messageHtml()}
       <section class="workspace">
@@ -262,6 +289,9 @@ export function createDashboard(root: HTMLElement): void {
   }
 
   function sectionHtml(): string {
+    if (state.user && !canUseTab(state.tab, state.user)) {
+      state.tab = firstAvailableTab(state.user);
+    }
     if (state.tab === 'products') return productsHtml();
     if (state.tab === 'categories') return categoriesHtml();
     if (state.tab === 'people') return peopleHtml();
@@ -276,6 +306,7 @@ export function createDashboard(root: HTMLElement): void {
   function productsHtml(): string {
     const editing = state.editingProduct;
     const canManageCatalog = isAdmin(state.user);
+    const canRestock = canManageStock(state.user);
     return `
       <div class="${canManageCatalog ? 'split' : 'single-column'}">
         ${canManageCatalog ? `
@@ -322,7 +353,7 @@ export function createDashboard(root: HTMLElement): void {
           ${tableHtml(
             state.products,
             ['nombre_producto', 'grupo_kpop', 'nombre_categoria', 'nombre_proveedor', 'precio', 'stock'],
-            canManageCatalog ? productActions : undefined,
+            canManageCatalog || canRestock ? productActions : undefined,
           )}
         </div>
       </div>
@@ -330,9 +361,16 @@ export function createDashboard(root: HTMLElement): void {
   }
 
   function productActions(row: Product): string {
-    return `
+    const editActions = isAdmin(state.user) ? `
       <button class="small" data-edit-product="${row.id_producto}">Editar</button>
       <button class="small danger" data-delete-product="${row.id_producto}">Eliminar</button>
+    ` : '';
+    const stockAction = canManageStock(state.user)
+      ? `<button class="small" data-restock-product="${row.id_producto}">Reponer +5</button>`
+      : '';
+    return `
+      ${editActions}
+      ${stockAction}
     `;
   }
 
@@ -376,8 +414,10 @@ export function createDashboard(root: HTMLElement): void {
 
   function peopleHtml(): string {
     const canManageTeam = isHighRole(state.user);
+    const canRegisterCustomers = canSell(state.user);
     return `
       <div class="people-grid">
+        ${canRegisterCustomers ? `
         <form class="panel" id="customer-form">
           <h2>Nuevo cliente</h2>
           <label>Nombre
@@ -396,6 +436,7 @@ export function createDashboard(root: HTMLElement): void {
           </div>
           <button class="primary" type="submit">Agregar cliente</button>
         </form>
+        ` : ''}
 
         ${canManageTeam ? `
           <form class="panel" id="employee-form">
@@ -447,6 +488,7 @@ export function createDashboard(root: HTMLElement): void {
       </div>
 
       <div class="people-tables">
+        ${canRegisterCustomers ? `
         <div class="panel wide">
           <div class="section-title">
             <h2>Clientes</h2>
@@ -454,6 +496,8 @@ export function createDashboard(root: HTMLElement): void {
           </div>
           ${tableHtml(state.customers, ['nombre', 'correo', 'nit'])}
         </div>
+        ` : ''}
+        ${canManageTeam ? `
         <div class="panel wide">
           <div class="section-title">
             <h2>Equipo</h2>
@@ -468,11 +512,16 @@ export function createDashboard(root: HTMLElement): void {
           </div>
           ${tableHtml(state.providers, ['nombre_proveedor', 'correo', 'numero'])}
         </div>
+        ` : ''}
       </div>
     `;
   }
 
   function salesHtml(): string {
+    if (!canSell(state.user)) {
+      return '<div class="empty">No tiene permisos para registrar ventas.</div>';
+    }
+
     return `
       <div class="split compact">
         <form class="panel" id="sale-form">
@@ -517,6 +566,10 @@ export function createDashboard(root: HTMLElement): void {
   }
 
   function reportsHtml(): string {
+    if (!canViewReports(state.user)) {
+      return '<div class="empty">No tiene permisos para ver reportes.</div>';
+    }
+
     const selected = reports.find((report) => report.key === state.reportKey) ?? reports[0];
     return `
       <div class="reports-layout">
@@ -593,6 +646,24 @@ export function createDashboard(root: HTMLElement): void {
         }
       });
     });
+
+    qsa<HTMLButtonElement>('[data-restock-product]').forEach((button) => {
+      button.addEventListener('click', async () => {
+        const id = Number(button.dataset.restockProduct);
+
+        try {
+          const response = await request<ApiResponse<unknown>>(`/products/${id}/restock`, {
+            method: 'POST',
+            body: { cantidad: 5 },
+          });
+          await loadBaseData();
+          render();
+          flash('ok', response.message ?? 'Stock actualizado');
+        } catch (error) {
+          flash('error', getErrorMessage(error));
+        }
+      });
+    });
   }
 
   function attachCategoryEvents(): void {
@@ -662,7 +733,7 @@ export function createDashboard(root: HTMLElement): void {
       });
     });
 
-    qs<HTMLFormElement>('#customer-form').addEventListener('submit', async (event) => {
+    document.querySelector<HTMLFormElement>('#customer-form')?.addEventListener('submit', async (event) => {
       event.preventDefault();
       const formElement = event.currentTarget as HTMLFormElement;
       const form = new FormData(formElement);
@@ -938,6 +1009,41 @@ function isHighRole(user: User | null): boolean {
 
 function isAdmin(user: User | null): boolean {
   return user?.nombre_rol === 'Administrador';
+}
+
+function isClient(user: User | null): boolean {
+  return user?.nombre_rol === 'Cliente';
+}
+
+function canSell(user: User | null): boolean {
+  return Boolean(user && ['Administrador', 'Empleado de caja', 'Supervisor de tienda', 'Gerente'].includes(user.nombre_rol));
+}
+
+function canManageTeam(user: User | null): boolean {
+  return isHighRole(user);
+}
+
+function canManageStock(user: User | null): boolean {
+  return isHighRole(user);
+}
+
+function canViewReports(user: User | null): boolean {
+  return isHighRole(user);
+}
+
+function availableTabs(user: User | null): Tab[] {
+  const tabs: Tab[] = ['products', 'categories'];
+  if (canSell(user)) tabs.push('people', 'sales');
+  if (canViewReports(user)) tabs.push('reports');
+  return tabs;
+}
+
+function firstAvailableTab(user: User | null): Tab {
+  return availableTabs(user)[0] ?? 'products';
+}
+
+function canUseTab(tab: Tab, user: User | null): boolean {
+  return availableTabs(user).includes(tab);
 }
 
 function getErrorMessage(error: unknown): string {
