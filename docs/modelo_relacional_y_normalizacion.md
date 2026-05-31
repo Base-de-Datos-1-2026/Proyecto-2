@@ -20,10 +20,10 @@ Cada relación se documenta con:
 
 ---
 
-### empleado_contraseña
-**empleado_contraseña**(<u>id_empleado</u>: INTEGER → usuario ON DELETE CASCADE, password_hash: VARCHAR(64) NOT NULL)
+### credencial_usuario
+**credencial_usuario**(<u>id_usuario</u>: INTEGER → usuario ON DELETE CASCADE, password_hash: VARCHAR(64) NOT NULL)
 
-> Relación 1:1 con `usuario`. Solo los empleados tienen contraseña. La clave primaria es también clave foránea.
+> Relación 1:1 con `usuario`. Guarda la credencial de login para cada usuario de prueba de Proyecto 3. La clave primaria es también clave foránea.
 
 ---
 
@@ -66,7 +66,7 @@ Cada relación se documenta con:
 | Relación | Cardinalidad | Descripción |
 |---|---|---|
 | rol → usuario | 1:N | Un rol puede tener muchos usuarios |
-| usuario → empleado_contraseña | 1:1 | Un usuario empleado tiene una contraseña |
+| usuario → credencial_usuario | 1:1 | Un usuario autenticable tiene una contraseña |
 | usuario → cliente_nit | 1:1 | Un usuario cliente tiene un NIT opcional |
 | usuario → compra (cliente) | 1:N | Un cliente puede tener muchas compras |
 | usuario → compra (empleado) | 1:N | Un empleado puede atender muchas compras |
@@ -160,9 +160,9 @@ detalle_compra(id_compra*, id_producto*, cantidad, precio_unitario)
 
 ### Tabla: `usuario`
 
-**Observación:** el diseño unifica clientes y empleados en una misma tabla, diferenciados por `id_rol`. Los datos extra exclusivos de cada subtipo se aíslan en tablas separadas:
+**Observación:** el diseño unifica clientes, empleados y roles administrativos en una misma tabla, diferenciados por `id_rol`. Los datos extra exclusivos de cada subtipo se aíslan en tablas separadas:
 
-- `empleado_contraseña(id_empleado, password_hash)` — solo empleados tienen contraseña
+- `credencial_usuario(id_usuario, password_hash)` — usuarios autenticables tienen contraseña
 - `cliente_nit(id_cliente, nit)` — solo clientes tienen NIT
 
 Esto evita valores NULL innecesarios en `usuario` y cumple 3FN: no hay atributos que dependan transitivamente de otro atributo no clave.
@@ -177,7 +177,7 @@ Esto evita valores NULL innecesarios en `usuario` y cumple 3FN: no hay atributos
 |---|---|---|---|
 | rol | ✅ | ✅ | ✅ |
 | usuario | ✅ | ✅ | ✅ |
-| empleado_contraseña | ✅ | ✅ | ✅ |
+| credencial_usuario | ✅ | ✅ | ✅ |
 | cliente_nit | ✅ | ✅ | ✅ |
 | categoria | ✅ | ✅ | ✅ |
 | proveedor | ✅ | ✅ | ✅ |
