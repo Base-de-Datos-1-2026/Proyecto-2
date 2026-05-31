@@ -27,10 +27,10 @@ Cada relación se documenta con:
 
 ---
 
-### cliente_nit
-**cliente_nit**(<u>id_cliente</u>: INTEGER → usuario, nit: VARCHAR(20) UNIQUE)
+### cliente
+**cliente**(<u>id_cliente</u>: INTEGER, nombre: VARCHAR(120) NOT NULL, correo: VARCHAR(120) UNIQUE NOT NULL, numero: VARCHAR(20) NOT NULL, nit: VARCHAR(20) UNIQUE)
 
-> Relación 1:1 con `usuario`. Solo los clientes tienen NIT (opcional). La clave primaria es también clave foránea.
+> Entidad de negocio para compradores. No es un rol de seguridad ni tiene login.
 
 ---
 
@@ -50,7 +50,7 @@ Cada relación se documenta con:
 ---
 
 ### compra
-**compra**(<u>id_compra</u>: INTEGER, id_cliente: INTEGER NOT NULL → usuario, id_empleado: INTEGER NOT NULL → usuario, fecha_compra: TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, metodo_pago: VARCHAR(30) NOT NULL, estado: VARCHAR(20) NOT NULL DEFAULT 'pagada' CHECK(estado IN ('pagada','anulada','pendiente')))
+**compra**(<u>id_compra</u>: INTEGER, id_cliente: INTEGER NOT NULL → cliente, id_empleado: INTEGER NOT NULL → usuario, fecha_compra: TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, metodo_pago: VARCHAR(30) NOT NULL, estado: VARCHAR(20) NOT NULL DEFAULT 'pagada' CHECK(estado IN ('pagada','anulada','pendiente')))
 
 ---
 
@@ -67,8 +67,7 @@ Cada relación se documenta con:
 |---|---|---|
 | rol → usuario | 1:N | Un rol puede tener muchos usuarios |
 | usuario → credencial_usuario | 1:1 | Un usuario autenticable tiene una contraseña |
-| usuario → cliente_nit | 1:1 | Un usuario cliente tiene un NIT opcional |
-| usuario → compra (cliente) | 1:N | Un cliente puede tener muchas compras |
+| cliente → compra | 1:N | Un cliente puede tener muchas compras |
 | usuario → compra (empleado) | 1:N | Un empleado puede atender muchas compras |
 | categoria → producto | 1:N | Una categoría agrupa muchos productos |
 | proveedor → producto | 1:N | Un proveedor suministra muchos productos |
@@ -152,20 +151,20 @@ detalle_compra(id_compra*, id_producto*, cantidad, precio_unitario)
 **3FN:**
 - En `compra`: `nombre_cliente` y `correo_cliente` dependían transitivamente de `id_cliente`, no de `id_compra`.
 
-**Solución:** ya está resuelta — los datos del cliente viven en `usuario`, referenciados por `id_cliente`.
+**Solución:** ya está resuelta — los datos del cliente viven en `cliente`, referenciados por `id_cliente`.
 
 ✅ Cumple 3FN.
 
 ---
 
-### Tabla: `usuario`
+### Tabla: `usuario` y `cliente`
 
-**Observación:** el diseño unifica clientes, empleados y roles administrativos en una misma tabla, diferenciados por `id_rol`. Los datos extra exclusivos de cada subtipo se aíslan en tablas separadas:
+**Observación:** `usuario` representa solo cuentas autenticables del personal interno. `cliente` representa compradores y no cuenta como rol de seguridad. Los datos exclusivos se separan:
 
 - `credencial_usuario(id_usuario, password_hash)` — usuarios autenticables tienen contraseña
-- `cliente_nit(id_cliente, nit)` — solo clientes tienen NIT
+- `cliente(id_cliente, nombre, correo, numero, nit)` — compradores de la tienda
 
-Esto evita valores NULL innecesarios en `usuario` y cumple 3FN: no hay atributos que dependan transitivamente de otro atributo no clave.
+Esto evita mezclar clientes con puestos internos y cumple 3FN: no hay atributos que dependan transitivamente de otro atributo no clave.
 
 ✅ La tabla `usuario` cumple 3FN.
 
@@ -178,7 +177,7 @@ Esto evita valores NULL innecesarios en `usuario` y cumple 3FN: no hay atributos
 | rol | ✅ | ✅ | ✅ |
 | usuario | ✅ | ✅ | ✅ |
 | credencial_usuario | ✅ | ✅ | ✅ |
-| cliente_nit | ✅ | ✅ | ✅ |
+| cliente | ✅ | ✅ | ✅ |
 | categoria | ✅ | ✅ | ✅ |
 | proveedor | ✅ | ✅ | ✅ |
 | producto | ✅ | ✅ | ✅ |

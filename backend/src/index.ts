@@ -17,7 +17,7 @@ import { pool } from './db';
 import { toCsv } from './csv';
 import {
   categoria,
-  clienteNit,
+  cliente,
   compra,
   detalleCompra,
   orm,
@@ -44,6 +44,22 @@ type SaleItem = {
 
 const port = Number(process.env.BACKEND_PORT ?? 3000);
 const frontendOrigin = process.env.FRONTEND_ORIGIN ?? 'http://localhost:5173';
+
+const RoleId = {
+  admin: 1,
+  manager: 2,
+  supervisor: 3,
+  cashier: 4,
+  inventory: 5,
+} as const;
+
+const RoleName = {
+  admin: 'Administrador',
+  manager: 'Gerente',
+  supervisor: 'Supervisor de tienda',
+  cashier: 'Empleado de caja',
+  inventory: 'Encargado de inventario',
+} as const;
 
 // ─── Shared schemas ───────────────────────────────────────────────────────────
 
@@ -175,7 +191,7 @@ export const app = new Elysia()
   })
 
   .post('/api/categories', async ({ body, headers, set }) => {
-    if (!ensureAdmin(headers.cookie, set)) return accessError(set);
+    if (!ensureCatalogEditor(headers.cookie, set)) return accessError(set);
     try {
       const [data] = await orm.insert(categoria).values({
         nombreCategoria: body.nombre_categoria.trim(),
@@ -195,7 +211,7 @@ export const app = new Elysia()
   })
 
   .put('/api/categories/:id', async ({ params: { id }, body, headers, set }) => {
-    if (!ensureAdmin(headers.cookie, set)) return accessError(set);
+    if (!ensureCatalogEditor(headers.cookie, set)) return accessError(set);
     try {
       const [data] = await orm.update(categoria)
         .set({
@@ -262,7 +278,7 @@ export const app = new Elysia()
   })
 
   .post('/api/products', async ({ body, headers, set }) => {
-    if (!ensureAdmin(headers.cookie, set)) return accessError(set);
+    if (!ensureCatalogEditor(headers.cookie, set)) return accessError(set);
     try {
       const [data] = await orm.insert(producto).values({
         nombreProducto: body.nombre_producto.trim(),
@@ -283,7 +299,7 @@ export const app = new Elysia()
   })
 
   .put('/api/products/:id', async ({ params: { id }, body, headers, set }) => {
-    if (!ensureAdmin(headers.cookie, set)) return accessError(set);
+    if (!ensureCatalogEditor(headers.cookie, set)) return accessError(set);
     try {
       const [data] = await orm.update(producto)
         .set({
@@ -325,7 +341,7 @@ export const app = new Elysia()
   })
 
   .post('/api/products/:id/restock', async ({ params: { id }, body, headers, set }) => {
-    const user = ensureHighRole(headers.cookie, set);
+    const user = ensureStockRole(headers.cookie, set);
     if (!user) return accessError(set);
     try {
       const result = await orm.execute<{ o_stock: number | null; o_mensaje: string }>(
@@ -362,7 +378,7 @@ export const app = new Elysia()
   })
 
   .post('/api/providers', async ({ body, headers, set }) => {
-    const user = ensureHighRole(headers.cookie, set);
+    const user = ensureProviderRole(headers.cookie, set);
     if (!user) return accessError(set);
     try {
       const result = await orm.execute<{ o_id_proveedor: number | null; o_mensaje: string }>(
@@ -392,16 +408,14 @@ export const app = new Elysia()
     if (!user) return accessError(set);
     const data = await orm
       .select({
-        id_usuario: usuario.idUsuario,
-        nombre: usuario.nombre,
-        correo: usuario.correo,
-        nit: clienteNit.nit,
+        id_usuario: cliente.idCliente,
+        nombre: cliente.nombre,
+        correo: cliente.correo,
+        numero: cliente.numero,
+        nit: cliente.nit,
       })
-      .from(usuario)
-      .leftJoin(clienteNit, eq(clienteNit.idCliente, usuario.idUsuario))
-      .innerJoin(rol, eq(rol.idRol, usuario.idRol))
-      .where(eq(rol.nombreRol, 'Cliente'))
-      .orderBy(asc(usuario.idUsuario));
+      .from(cliente)
+      .orderBy(asc(cliente.idCliente));
     return { data };
   }, {
     detail: { summary: 'List customers', tags: ['Customers'] },
@@ -435,8 +449,9 @@ export const app = new Elysia()
   // ─── Employees ─────────────────────────────────────────────────────────────
 
   .get('/api/employees', async ({ headers, set }) => {
-    const user = ensureHighRole(headers.cookie, set);
+    const user = ensureTeamManager(headers.cookie, set);
     if (!user) return accessError(set);
+    const visibleRoles = visibleEmployeeRoles(user);
     const data = await orm
       .select({
         id_usuario: usuario.idUsuario,
@@ -446,7 +461,7 @@ export const app = new Elysia()
       })
       .from(usuario)
       .innerJoin(rol, eq(rol.idRol, usuario.idRol))
-      .where(inArray(rol.nombreRol, ['Administrador', 'Empleado de caja', 'Supervisor de tienda', 'Gerente']))
+      .where(inArray(rol.nombreRol, visibleRoles))
       .orderBy(asc(usuario.idUsuario));
     return { data };
   }, {
@@ -454,11 +469,11 @@ export const app = new Elysia()
   })
 
   .post('/api/employees', async ({ body, headers, set }) => {
-    const user = ensureHighRole(headers.cookie, set);
+    const user = ensureTeamManager(headers.cookie, set);
     if (!user) return accessError(set);
 
-    if (![2, 4, 5].includes(Number(body.id_rol))) {
-      return fail(set, 'Solo se pueden asignar roles de empleado, supervisor o gerente', 400);
+    if (!creatableRoleIds(user).includes(Number(body.id_rol))) {
+      return fail(set, 'No puede crear puestos iguales o superiores a su rol', 403);
     }
 
     try {
@@ -560,23 +575,21 @@ export const app = new Elysia()
   .get('/api/reports/join/customer-purchases', async ({ headers, set }) => {
     const user = ensureReportRole(headers.cookie, set);
     if (!user) return accessError(set);
-    const cliente = alias(usuario, 'cliente');
     const empleado = alias(usuario, 'empleado');
     const data = await orm
       .select({
         id_compra: compra.idCompra,
         cliente: cliente.nombre,
-        nit: clienteNit.nit,
+        nit: cliente.nit,
         empleado: empleado.nombre,
         fecha_compra: compra.fechaCompra,
         total: sql<string>`SUM(${detalleCompra.cantidad} * ${detalleCompra.precioUnitario})`,
       })
       .from(compra)
-      .innerJoin(cliente, eq(cliente.idUsuario, compra.idCliente))
-      .leftJoin(clienteNit, eq(clienteNit.idCliente, cliente.idUsuario))
+      .innerJoin(cliente, eq(cliente.idCliente, compra.idCliente))
       .innerJoin(empleado, eq(empleado.idUsuario, compra.idEmpleado))
       .innerJoin(detalleCompra, eq(detalleCompra.idCompra, compra.idCompra))
-      .groupBy(compra.idCompra, cliente.nombre, clienteNit.nit, empleado.nombre, compra.fechaCompra)
+      .groupBy(compra.idCompra, cliente.nombre, cliente.nit, empleado.nombre, compra.fechaCompra)
       .orderBy(desc(compra.fechaCompra))
       .limit(50);
     return { data };
@@ -606,18 +619,17 @@ export const app = new Elysia()
     const compras = sql<string>`COUNT(${compra.idCompra})`;
     const data = await orm
       .select({
-        id_usuario: usuario.idUsuario,
-        nombre: usuario.nombre,
-        correo: usuario.correo,
-        nit: clienteNit.nit,
+        id_usuario: cliente.idCliente,
+        nombre: cliente.nombre,
+        correo: cliente.correo,
+        nit: cliente.nit,
         compras,
       })
-      .from(usuario)
-      .leftJoin(clienteNit, eq(clienteNit.idCliente, usuario.idUsuario))
-      .innerJoin(compra, eq(compra.idCliente, usuario.idUsuario))
-      .groupBy(usuario.idUsuario, usuario.nombre, usuario.correo, clienteNit.nit)
+      .from(cliente)
+      .innerJoin(compra, eq(compra.idCliente, cliente.idCliente))
+      .groupBy(cliente.idCliente, cliente.nombre, cliente.correo, cliente.nit)
       .having(sql`COUNT(${compra.idCompra}) >= 2`)
-      .orderBy(desc(compras), asc(usuario.nombre));
+      .orderBy(desc(compras), asc(cliente.nombre));
     return { data };
   }, { detail: { summary: 'Frequent customers (subquery)', tags: ['Reports'] } })
 
@@ -727,20 +739,10 @@ function getAuthenticatedUser(cookieHeader: string | undefined, set: RouteSet): 
   return user;
 }
 
-function ensureHighRole(cookieHeader: string | undefined, set: RouteSet): SessionUser | null {
-  const user = getAuthenticatedUser(cookieHeader, set);
-  if (!user) return null;
-  if (!['Administrador', 'Supervisor de tienda', 'Gerente'].includes(user.nombre_rol)) {
-    fail(set, 'Solo administradores, supervisores o gerentes pueden realizar esta accion', 403);
-    return null;
-  }
-  return user;
-}
-
 function ensureSeller(cookieHeader: string | undefined, set: RouteSet): SessionUser | null {
   const user = getAuthenticatedUser(cookieHeader, set);
   if (!user) return null;
-  if (!['Administrador', 'Empleado de caja', 'Supervisor de tienda', 'Gerente'].includes(user.nombre_rol)) {
+  if (!hasRole(user, [RoleName.admin, RoleName.manager, RoleName.supervisor, RoleName.cashier])) {
     fail(set, 'Solo personal de tienda puede realizar esta accion', 403);
     return null;
   }
@@ -750,8 +752,48 @@ function ensureSeller(cookieHeader: string | undefined, set: RouteSet): SessionU
 function ensureReportRole(cookieHeader: string | undefined, set: RouteSet): SessionUser | null {
   const user = getAuthenticatedUser(cookieHeader, set);
   if (!user) return null;
-  if (!['Administrador', 'Supervisor de tienda', 'Gerente'].includes(user.nombre_rol)) {
+  if (!hasRole(user, [RoleName.admin, RoleName.manager, RoleName.supervisor])) {
     fail(set, 'Solo administradores, supervisores o gerentes pueden ver este reporte', 403);
+    return null;
+  }
+  return user;
+}
+
+function ensureCatalogEditor(cookieHeader: string | undefined, set: RouteSet): SessionUser | null {
+  const user = getAuthenticatedUser(cookieHeader, set);
+  if (!user) return null;
+  if (!hasRole(user, [RoleName.admin, RoleName.manager, RoleName.inventory])) {
+    fail(set, 'Solo administradores, gerentes o inventario pueden editar catalogo', 403);
+    return null;
+  }
+  return user;
+}
+
+function ensureProviderRole(cookieHeader: string | undefined, set: RouteSet): SessionUser | null {
+  const user = getAuthenticatedUser(cookieHeader, set);
+  if (!user) return null;
+  if (!hasRole(user, [RoleName.admin, RoleName.manager, RoleName.inventory])) {
+    fail(set, 'Solo administradores, gerentes o inventario pueden crear proveedores', 403);
+    return null;
+  }
+  return user;
+}
+
+function ensureStockRole(cookieHeader: string | undefined, set: RouteSet): SessionUser | null {
+  const user = getAuthenticatedUser(cookieHeader, set);
+  if (!user) return null;
+  if (!hasRole(user, [RoleName.admin, RoleName.manager, RoleName.supervisor, RoleName.inventory])) {
+    fail(set, 'Solo administradores, gerentes, supervisores o inventario pueden reponer stock', 403);
+    return null;
+  }
+  return user;
+}
+
+function ensureTeamManager(cookieHeader: string | undefined, set: RouteSet): SessionUser | null {
+  const user = getAuthenticatedUser(cookieHeader, set);
+  if (!user) return null;
+  if (!hasRole(user, [RoleName.admin, RoleName.manager, RoleName.supervisor])) {
+    fail(set, 'Solo administradores, gerentes o supervisores pueden administrar equipo', 403);
     return null;
   }
   return user;
@@ -760,11 +802,47 @@ function ensureReportRole(cookieHeader: string | undefined, set: RouteSet): Sess
 function ensureAdmin(cookieHeader: string | undefined, set: RouteSet): SessionUser | null {
   const user = getAuthenticatedUser(cookieHeader, set);
   if (!user) return null;
-  if (user.nombre_rol !== 'Administrador') {
+  if (user.nombre_rol !== RoleName.admin) {
     fail(set, 'Solo administradores pueden realizar esta accion', 403);
     return null;
   }
   return user;
+}
+
+function hasRole(user: SessionUser, roles: readonly string[]): boolean {
+  return roles.includes(user.nombre_rol);
+}
+
+function creatableRoleIds(user: SessionUser): number[] {
+  if (user.nombre_rol === RoleName.admin) {
+    return [RoleId.admin, RoleId.manager, RoleId.supervisor, RoleId.cashier, RoleId.inventory];
+  }
+
+  if (user.nombre_rol === RoleName.manager) {
+    return [RoleId.supervisor, RoleId.cashier, RoleId.inventory];
+  }
+
+  if (user.nombre_rol === RoleName.supervisor) {
+    return [RoleId.cashier, RoleId.inventory];
+  }
+
+  return [];
+}
+
+function visibleEmployeeRoles(user: SessionUser): string[] {
+  if (user.nombre_rol === RoleName.admin) {
+    return [RoleName.admin, RoleName.manager, RoleName.supervisor, RoleName.cashier, RoleName.inventory];
+  }
+
+  if (user.nombre_rol === RoleName.manager) {
+    return [RoleName.supervisor, RoleName.cashier, RoleName.inventory];
+  }
+
+  if (user.nombre_rol === RoleName.supervisor) {
+    return [RoleName.cashier, RoleName.inventory];
+  }
+
+  return [];
 }
 
 function fail(set: RouteSet, message: string, status: number) {

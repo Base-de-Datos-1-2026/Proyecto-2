@@ -31,8 +31,11 @@ export const credencialUsuario = pgTable('credencial_usuario', {
   passwordHash: varchar('password_hash', { length: 64 }).notNull(),
 });
 
-export const clienteNit = pgTable('cliente_nit', {
-  idCliente: integer('id_cliente').primaryKey(),
+export const cliente = pgTable('cliente', {
+  idCliente: integer('id_cliente').primaryKey().generatedByDefaultAsIdentity(),
+  nombre: varchar('nombre', { length: 120 }).notNull(),
+  correo: varchar('correo', { length: 120 }).notNull(),
+  numero: varchar('numero', { length: 20 }).notNull(),
   nit: varchar('nit', { length: 20 }),
 });
 

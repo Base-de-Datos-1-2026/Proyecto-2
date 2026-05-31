@@ -77,10 +77,26 @@ const appName = 'KStore Galaxy';
 const tabLabels: Record<Tab, string> = {
   products: 'Productos',
   categories: 'Categorias',
-  people: 'Clientes y equipo',
+  people: 'Personas y proveedores',
   sales: 'Venta transaccional',
   reports: 'Reportes',
 };
+
+const RoleId = {
+  admin: 1,
+  manager: 2,
+  supervisor: 3,
+  cashier: 4,
+  inventory: 5,
+} as const;
+
+const RoleName = {
+  admin: 'Administrador',
+  manager: 'Gerente',
+  supervisor: 'Supervisor de tienda',
+  cashier: 'Empleado de caja',
+  inventory: 'Encargado de inventario',
+} as const;
 
 // reports are provided by ./reports
 
@@ -138,7 +154,7 @@ export function createDashboard(root: HTMLElement): void {
     state.customers = [];
     state.employees = [];
 
-    if (state.user && !isClient(state.user)) {
+    if (canViewProviders(state.user)) {
       state.providers = await requestList<Provider>('/providers');
     }
 
@@ -148,13 +164,15 @@ export function createDashboard(root: HTMLElement): void {
 
     if (canManageTeam(state.user)) {
       state.employees = await requestList<Person>('/employees');
-    } else if (canSell(state.user) && state.user) {
-      state.employees = [{
+    }
+
+    if (canSell(state.user) && state.user && !state.employees.some((item) => item.id_usuario === state.user?.id_usuario)) {
+      state.employees.unshift({
         id_usuario: state.user.id_usuario,
         nombre: state.user.nombre,
         correo: state.user.correo,
         nombre_rol: state.user.nombre_rol,
-      }];
+      });
     }
   }
 
@@ -204,7 +222,7 @@ export function createDashboard(root: HTMLElement): void {
             <p class="hint">Empleado Luis: luis.angel@kstoregalaxy.gt / empleado123</p>
             <p class="hint">Supervisor Valeria: valeria.choi@kstoregalaxy.gt / supervisor123</p>
             <p class="hint">Gerente Mateo: mateo.lee@kstoregalaxy.gt / gerente123</p>
-            <p class="hint">Cliente Camila: camila.jung@kstoregalaxy.gt / cliente123</p>
+            <p class="hint">Inventario Camila: camila.jung@kstoregalaxy.gt / bodega123</p>
           </div>
         </form>
       </section>
@@ -225,7 +243,9 @@ export function createDashboard(root: HTMLElement): void {
         });
         state.user = response.user;
         await loadBaseData();
-        await loadReport('sales-summary');
+        if (canSell(state.user)) {
+          await loadReport('sales-summary');
+        }
         render();
         flash('ok', `Bienvenido, ${response.user.nombre}`);
       } catch (error) {
@@ -305,7 +325,7 @@ export function createDashboard(root: HTMLElement): void {
 
   function productsHtml(): string {
     const editing = state.editingProduct;
-    const canManageCatalog = isAdmin(state.user);
+    const canManageCatalog = canEditCatalog(state.user);
     const canRestock = canManageStock(state.user);
     return `
       <div class="${canManageCatalog ? 'split' : 'single-column'}">
@@ -361,22 +381,25 @@ export function createDashboard(root: HTMLElement): void {
   }
 
   function productActions(row: Product): string {
-    const editActions = isAdmin(state.user) ? `
+    const editActions = canEditCatalog(state.user) ? `
       <button class="small" data-edit-product="${row.id_producto}">Editar</button>
-      <button class="small danger" data-delete-product="${row.id_producto}">Eliminar</button>
     ` : '';
+    const deleteAction = isAdmin(state.user)
+      ? `<button class="small danger" data-delete-product="${row.id_producto}">Eliminar</button>`
+      : '';
     const stockAction = canManageStock(state.user)
       ? `<button class="small" data-restock-product="${row.id_producto}">Reponer +5</button>`
       : '';
     return `
       ${editActions}
+      ${deleteAction}
       ${stockAction}
     `;
   }
 
   function categoriesHtml(): string {
     const editing = state.editingCategory;
-    const canManageCatalog = isAdmin(state.user);
+    const canManageCatalog = canEditCatalog(state.user);
     return `
       <div class="${canManageCatalog ? 'split compact' : 'single-column'}">
         ${canManageCatalog ? `
@@ -399,7 +422,7 @@ export function createDashboard(root: HTMLElement): void {
             <h2>Categorias</h2>
             <span>${state.categories.length} registros</span>
           </div>
-          ${tableHtml(state.categories, ['nombre_categoria', 'descripcion'], canManageCatalog ? categoryActions : undefined)}
+          ${tableHtml(state.categories, ['nombre_categoria', 'descripcion'], canManageCatalog || isAdmin(state.user) ? categoryActions : undefined)}
         </div>
       </div>
     `;
@@ -407,14 +430,16 @@ export function createDashboard(root: HTMLElement): void {
 
   function categoryActions(row: Category): string {
     return `
-      <button class="small" data-edit-category="${row.id_categoria}">Editar</button>
-      <button class="small danger" data-delete-category="${row.id_categoria}">Eliminar</button>
+      ${canEditCatalog(state.user) ? `<button class="small" data-edit-category="${row.id_categoria}">Editar</button>` : ''}
+      ${isAdmin(state.user) ? `<button class="small danger" data-delete-category="${row.id_categoria}">Eliminar</button>` : ''}
     `;
   }
 
   function peopleHtml(): string {
-    const canManageTeam = isHighRole(state.user);
+    const canManageTeam = canCreateTeamMembers(state.user);
     const canRegisterCustomers = canSell(state.user);
+    const canManageProviders = canEditProviders(state.user);
+    const roleOptions = employeeRoleOptions(state.user);
     return `
       <div class="people-grid">
         ${canRegisterCustomers ? `
@@ -438,7 +463,7 @@ export function createDashboard(root: HTMLElement): void {
         </form>
         ` : ''}
 
-        ${canManageTeam ? `
+        ${canManageTeam && roleOptions.length > 0 ? `
           <form class="panel" id="employee-form">
             <h2>Nuevo empleado</h2>
             <p class="form-note">Alta para personal autorizado de tienda.</p>
@@ -453,9 +478,7 @@ export function createDashboard(root: HTMLElement): void {
             </label>
             <label>Rol
               <select name="id_rol" required>
-                <option value="2">Empleado de caja</option>
-                <option value="4">Supervisor de tienda</option>
-                <option value="5">Gerente</option>
+                ${roleOptions.map((item) => selectOption(item.id, item.label)).join('')}
               </select>
             </label>
             <div class="password-group">
@@ -469,7 +492,9 @@ export function createDashboard(root: HTMLElement): void {
             </div>
             <button class="primary" type="submit">Agregar empleado</button>
           </form>
+        ` : ''}
 
+        ${canManageProviders ? `
           <form class="panel" id="provider-form">
             <h2>Nuevo proveedor</h2>
             <p class="form-note">Alta de distribuidor oficial o proveedor local.</p>
@@ -505,6 +530,8 @@ export function createDashboard(root: HTMLElement): void {
           </div>
           ${tableHtml(state.employees, ['nombre', 'correo', 'nombre_rol'])}
         </div>
+        ` : ''}
+        ${canManageProviders ? `
         <div class="panel wide">
           <div class="section-title">
             <h2>Proveedores</h2>
@@ -1003,37 +1030,79 @@ function showDetailModal(title: string, data: Record<string, string>): void {
 }
 // headerLabel, toTitleCase, formatCell are provided by ./utils
 
-function isHighRole(user: User | null): boolean {
-  return Boolean(user && ['Administrador', 'Supervisor de tienda', 'Gerente'].includes(user.nombre_rol));
-}
-
 function isAdmin(user: User | null): boolean {
-  return user?.nombre_rol === 'Administrador';
+  return user?.nombre_rol === RoleName.admin;
 }
 
-function isClient(user: User | null): boolean {
-  return user?.nombre_rol === 'Cliente';
+function hasRole(user: User | null, roles: readonly string[]): boolean {
+  return Boolean(user && roles.includes(user.nombre_rol));
 }
 
 function canSell(user: User | null): boolean {
-  return Boolean(user && ['Administrador', 'Empleado de caja', 'Supervisor de tienda', 'Gerente'].includes(user.nombre_rol));
+  return hasRole(user, [RoleName.admin, RoleName.manager, RoleName.supervisor, RoleName.cashier]);
 }
 
 function canManageTeam(user: User | null): boolean {
-  return isHighRole(user);
+  return hasRole(user, [RoleName.admin, RoleName.manager, RoleName.supervisor]);
+}
+
+function canCreateTeamMembers(user: User | null): boolean {
+  return employeeRoleOptions(user).length > 0;
+}
+
+function canEditCatalog(user: User | null): boolean {
+  return hasRole(user, [RoleName.admin, RoleName.manager, RoleName.inventory]);
+}
+
+function canEditProviders(user: User | null): boolean {
+  return hasRole(user, [RoleName.admin, RoleName.manager, RoleName.inventory]);
+}
+
+function canViewProviders(user: User | null): boolean {
+  return canSell(user) || canEditProviders(user);
 }
 
 function canManageStock(user: User | null): boolean {
-  return isHighRole(user);
+  return hasRole(user, [RoleName.admin, RoleName.manager, RoleName.supervisor, RoleName.inventory]);
 }
 
 function canViewReports(user: User | null): boolean {
-  return isHighRole(user);
+  return hasRole(user, [RoleName.admin, RoleName.manager, RoleName.supervisor]);
+}
+
+function employeeRoleOptions(user: User | null): Array<{ id: number; label: string }> {
+  if (user?.nombre_rol === RoleName.admin) {
+    return [
+      { id: RoleId.admin, label: RoleName.admin },
+      { id: RoleId.manager, label: RoleName.manager },
+      { id: RoleId.supervisor, label: RoleName.supervisor },
+      { id: RoleId.cashier, label: RoleName.cashier },
+      { id: RoleId.inventory, label: RoleName.inventory },
+    ];
+  }
+
+  if (user?.nombre_rol === RoleName.manager) {
+    return [
+      { id: RoleId.supervisor, label: RoleName.supervisor },
+      { id: RoleId.cashier, label: RoleName.cashier },
+      { id: RoleId.inventory, label: RoleName.inventory },
+    ];
+  }
+
+  if (user?.nombre_rol === RoleName.supervisor) {
+    return [
+      { id: RoleId.cashier, label: RoleName.cashier },
+      { id: RoleId.inventory, label: RoleName.inventory },
+    ];
+  }
+
+  return [];
 }
 
 function availableTabs(user: User | null): Tab[] {
   const tabs: Tab[] = ['products', 'categories'];
-  if (canSell(user)) tabs.push('people', 'sales');
+  if (canSell(user) || canManageTeam(user) || canEditProviders(user)) tabs.push('people');
+  if (canSell(user)) tabs.push('sales');
   if (canViewReports(user)) tabs.push('reports');
   return tabs;
 }

@@ -21,7 +21,7 @@ Credenciales para prueba:
 - Cajero: `luis.angel@kstoregalaxy.gt` / `empleado123`
 - Supervisor: `valeria.choi@kstoregalaxy.gt` / `supervisor123`
 - Gerente: `mateo.lee@kstoregalaxy.gt` / `gerente123`
-- Cliente: `camila.jung@kstoregalaxy.gt` / `cliente123`
+- Inventario: `camila.jung@kstoregalaxy.gt` / `bodega123`
 
 Si ya habias levantado una version anterior, recrea los datos:
 
@@ -33,14 +33,18 @@ docker compose up --build
 ## Que se puede hacer
 
 - Iniciar y cerrar sesion.
-- Crear, editar y eliminar productos solo con cuenta administradora.
-- Crear, editar y eliminar categorias solo con cuenta administradora.
-- Crear clientes desde cuentas de personal de tienda.
+- Administrador: acceso completo, elimina catalogo y puede crear cualquier puesto.
+- Gerente: edita catalogo, crea proveedores, vende, ve reportes y solo crea puestos inferiores.
+- Supervisor: vende, registra clientes, repone stock, ve reportes y solo crea cajeros o inventario.
+- Cajero: registra clientes y ventas; no ve reportes ni administra catalogo.
+- Encargado de inventario: edita catalogo, crea proveedores y repone stock; no vende ni crea equipo.
+- Crear clientes desde cuentas de venta; cliente es entidad de negocio, no rol de seguridad.
 - El NIT de cliente es opcional.
-- Crear empleados y proveedores solo con rol alto: Administrador, Supervisor o Gerente.
+- Crear empleados con jerarquia: admin crea todos; gerente crea supervisor/cajero/inventario; supervisor crea cajero/inventario.
+- Crear proveedores solo con Administrador, Gerente o Encargado de inventario.
 - Registrar ventas con descuento de inventario dentro de un stored procedure con `COMMIT` / `ROLLBACK`.
-- Reponer stock desde cuentas de rol alto usando stored procedure.
-- Ver reportes SQL desde la UI solo con Administrador, Supervisor o Gerente y exportar el resumen a CSV.
+- Reponer stock con Administrador, Gerente, Supervisor o Encargado de inventario usando stored procedure.
+- Ver reportes desde la UI solo con Administrador, Gerente o Supervisor y exportar el resumen a CSV.
 - Usar Drizzle ORM en autenticacion, lecturas operativas, CRUD de catalogo y reportes visibles.
 - Ver errores y validaciones directamente en pantalla.
 
@@ -78,8 +82,8 @@ Base URL: `http://localhost:3000`
 | Metodo | Ruta | Descripcion | Permisos |
 |--------|------|-------------|----------|
 | `GET` | `/api/categories` | Listar todas las categorias | Autenticado |
-| `POST` | `/api/categories` | Crear categoria | Admin |
-| `PUT` | `/api/categories/:id` | Actualizar categoria | Admin |
+| `POST` | `/api/categories` | Crear categoria | Admin/Gerente/Inventario |
+| `PUT` | `/api/categories/:id` | Actualizar categoria | Admin/Gerente/Inventario |
 | `DELETE` | `/api/categories/:id` | Eliminar categoria | Admin |
 
 ### Productos
@@ -87,17 +91,17 @@ Base URL: `http://localhost:3000`
 | Metodo | Ruta | Descripcion | Permisos |
 |--------|------|-------------|----------|
 | `GET` | `/api/products` | Listar productos con detalles | Autenticado |
-| `POST` | `/api/products` | Crear producto | Admin |
-| `PUT` | `/api/products/:id` | Actualizar producto | Admin |
+| `POST` | `/api/products` | Crear producto | Admin/Gerente/Inventario |
+| `PUT` | `/api/products/:id` | Actualizar producto | Admin/Gerente/Inventario |
 | `DELETE` | `/api/products/:id` | Eliminar producto | Admin |
-| `POST` | `/api/products/:id/restock` | Reponer 5 o mas unidades via stored procedure | Admin/Supervisor/Gerente |
+| `POST` | `/api/products/:id/restock` | Reponer 5 o mas unidades via stored procedure | Admin/Gerente/Supervisor/Inventario |
 
 ### Proveedores
 
 | Metodo | Ruta | Descripcion | Permisos |
 |--------|------|-------------|----------|
 | `GET` | `/api/providers` | Listar proveedores | Autenticado |
-| `POST` | `/api/providers` | Crear proveedor | Admin/Supervisor/Gerente |
+| `POST` | `/api/providers` | Crear proveedor | Admin/Gerente/Inventario |
 
 ### Clientes
 
@@ -110,8 +114,8 @@ Base URL: `http://localhost:3000`
 
 | Metodo | Ruta | Descripcion | Permisos |
 |--------|------|-------------|----------|
-| `GET` | `/api/employees` | Listar empleados | Admin/Supervisor/Gerente |
-| `POST` | `/api/employees` | Crear empleado via stored procedure | Admin/Supervisor/Gerente |
+| `GET` | `/api/employees` | Listar empleados segun jerarquia | Admin/Gerente/Supervisor |
+| `POST` | `/api/employees` | Crear empleado via stored procedure segun jerarquia | Admin/Gerente/Supervisor |
 
 ### Ventas
 
@@ -123,14 +127,14 @@ Base URL: `http://localhost:3000`
 
 | Metodo | Ruta | Descripcion | Permisos |
 |--------|------|-------------|----------|
-| `GET` | `/api/reports/join/sales-detail` | Ventas por producto (JOIN) | Admin/Supervisor/Gerente |
-| `GET` | `/api/reports/join/inventory` | Inventario por proveedor (JOIN) | Admin/Supervisor/Gerente |
-| `GET` | `/api/reports/join/customer-purchases` | Historial de clientes (JOIN) | Admin/Supervisor/Gerente |
-| `GET` | `/api/reports/subquery/low-stock` | Alertas de stock bajo (SUBQUERY) | Admin/Supervisor/Gerente |
-| `GET` | `/api/reports/subquery/frequent-customers` | Clientes frecuentes (SUBQUERY) | Admin/Supervisor/Gerente |
-| `GET` | `/api/reports/aggregate/category-sales` | Ventas por categoria (GROUP BY + HAVING) | Admin/Supervisor/Gerente |
+| `GET` | `/api/reports/join/sales-detail` | Ventas por producto (JOIN) | Admin/Gerente/Supervisor |
+| `GET` | `/api/reports/join/inventory` | Inventario por proveedor (JOIN) | Admin/Gerente/Supervisor |
+| `GET` | `/api/reports/join/customer-purchases` | Historial de clientes (JOIN) | Admin/Gerente/Supervisor |
+| `GET` | `/api/reports/subquery/low-stock` | Alertas de stock bajo (SUBQUERY) | Admin/Gerente/Supervisor |
+| `GET` | `/api/reports/subquery/frequent-customers` | Clientes frecuentes (SUBQUERY) | Admin/Gerente/Supervisor |
+| `GET` | `/api/reports/aggregate/category-sales` | Ventas por categoria (GROUP BY + HAVING) | Admin/Gerente/Supervisor |
 | `GET` | `/api/reports/sales-summary` | Resumen de ventas (VIEW) | Personal de tienda |
-| `GET` | `/api/reports/sales-summary.csv` | Exportar resumen a CSV | Admin/Supervisor/Gerente |
+| `GET` | `/api/reports/sales-summary.csv` | Exportar resumen a CSV | Admin/Gerente/Supervisor |
 
 ## Base de datos
 
@@ -141,6 +145,19 @@ Credenciales:
 - Base de datos: `kpop_store`
 
 `database/db.sql` contiene DDL, claves primarias, claves foraneas, `NOT NULL`, checks, indices, vista y datos de prueba.
+
+## Proyecto 3: seguridad, procedures y ORM
+
+- Rama de entrega: `proyecto-3`.
+- Roles DBMS creados con `CREATE ROLE`: `kstore_administrador`, `kstore_gerente`, `kstore_supervisor`, `kstore_cajero`, `kstore_bodeguero`.
+- `Cliente` ya no es rol de seguridad; ahora existe como tabla de negocio `cliente`.
+- Permisos DBMS asignados con `GRANT` y `REVOKE` por tabla, secuencia y procedure.
+- Stored procedures invocados desde backend: `sp_crear_cliente`, `sp_crear_empleado`, `sp_crear_proveedor`, `sp_reponer_stock`, `sp_registrar_venta`.
+- Drizzle ORM esta configurado en `backend/src/orm.ts` y se usa en autenticacion, listados operativos, CRUD de categorias/productos, reportes y exportacion CSV.
+- Los `CALL` a stored procedures se conservan porque son la forma de invocar los procedures en PostgreSQL.
+- Las rutas y vistas del frontend cambian segun el rol autenticado.
+
+La documentacion detallada de roles y permisos esta en `docs/seguridad_roles_procedimientos_orm.md`.
 
 ### Diagrama ER
 ![alt text](docs/graphviz.png)
